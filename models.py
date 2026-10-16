@@ -1,7 +1,14 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
+class CamelModel(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        validate_by_name=True,
+        validate_by_alias=True,
+    )
 
-class Course(BaseModel):
+class Course(CamelModel):
     id: str
     title: str
     description: str
@@ -9,7 +16,7 @@ class Course(BaseModel):
     is_elective: bool = False
     likes: int = 0
 
-class Stats(BaseModel):
+class Stats(CamelModel):
     total: int
     total_credits: int
     electives: int
