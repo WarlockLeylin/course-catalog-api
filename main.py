@@ -1,10 +1,10 @@
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.cors import CORSMiddleware
 
 from data import find_course, get_all_courses
-from models import Course, Stats
+from models import Course, Stats, Enrollment, EnrollmentIn
 
 app = FastAPI(title="Course Catalog API")
 
@@ -15,12 +15,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# In-memory database for enrollments
+ENROLLMENTS: list[Enrollment] = []
+
+
 # Pagination dependency with Query parameter validation
 def pagination(
-    page: Annotated[int, Query(ge=1, description="Page number, starting from 1")] = 1,
-    page_size: Annotated[
-        int, Query(ge=1, le=100, description="Items per page (1-100)")
-    ] = 20) -> dict[str, int]:
+        page: Annotated[int, Query(ge=1, description="Page number, starting from 1")] = 1,
+        page_size: Annotated[
+            int, Query(ge=1, le=100, description="Items per page (1-100)")
+        ] = 20) -> dict[str, int]:
     offset = (page - 1) * page_size
     return {"offset": offset, "limit": page_size}
 
@@ -30,7 +34,6 @@ def read_root():
     return {"message": "Course Catalog API is running"}
 
 
-# GET /stats endpoint returning total courses, total credits, and electives count
 @app.get("/stats", response_model=Stats)
 def get_stats():
     courses = get_all_courses()
@@ -46,34 +49,27 @@ def get_stats():
 
 @app.get("/courses", response_model=list[Course])
 def list_courses(
-    is_elective: bool | None = None,
-    # Strict validation for sort parameter using Literal
-    sort: Literal["popular", "title"] = "popular",
-    # Substring search query parameter
-    q: str | None = None,
-    p: dict = Depends(pagination),
+        is_elective: bool | None = None,
+        sort: Literal["popular", "title"] = "popular",
+        q: str | None = None,
+        p: dict = Depends(pagination),
 ):
     courses = get_all_courses()
 
-    # Filter by search query q (case-insensitive substring match)
     if q is not None:
         courses = [c for c in courses if q.lower() in c.title.lower()]
 
-    # Filter by elective status
     if is_elective is not None:
         courses = [c for c in courses if c.is_elective == is_elective]
 
-    # Apply sorting
     if sort == "title":
         courses = sorted(courses, key=lambda c: c.title)
     else:
-        # Default: sort by popularity (likes descending)
         courses = sorted(courses, key=lambda c: c.likes, reverse=True)
 
-    # Apply pagination slicing
     offset = p["offset"]
     limit = p["limit"]
-    return courses[offset : offset + limit]
+    return courses[offset: offset + limit]
 
 
 @app.get("/courses/{course_id}", response_model=Course)
@@ -82,3 +78,32 @@ def get_course(course_id: str):
     if course is None:
         raise HTTPException(status_code=404, detail="Course not found")
     return course
+
+
+@app.post("/courses/{course_id}/like", response_model=Course)
+def like_course(course_id: str):
+    course = find_course(course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    course.likes += 1
+    return course
+
+
+@app.post("/enrollments", response_model=Enrollment, status_code=201)
+def create_enrollment(data: EnrollmentIn):
+    course = find_course(data.course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+
+    enrollment = Enrollment(
+        id=len(ENROLLMENTS) + 1,
+        course_id=data.course_id,
+        student_name=data.student_name,
+    )
+    ENROLLMENTS.append(enrollment)
+    return enrollment
+
+
+@app.get("/enrollments", response_model=list[Enrollment])
+def list_enrollments():
+    return ENROLLMENTS
