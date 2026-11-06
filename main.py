@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from db import get_db
@@ -29,6 +30,23 @@ app.add_middleware(
 )
 
 SessionDep = Annotated[Session, Depends(get_db)]
+
+# Constraint name -> API response mapping
+CONSTRAINT_ERRORS = {
+    "students_email_key": (409, "Student with this email already exists"),
+    "enrollments_course_id_student_id_key": (409, "Student is already enrolled in this course"),
+    "enrollments_course_id_fkey": (404, "Course not found"),
+    "enrollments_student_id_fkey": (404, "Student not found"),
+}
+
+
+def raise_http_error(exc: IntegrityError):
+    constraint_name = getattr(exc.orig.diag, "constraint_name", None)
+    known = CONSTRAINT_ERRORS.get(constraint_name)
+    if known is None:
+        raise exc  # Неизвестная ошибка — пусть будет 500
+    status_code, detail = known
+    raise HTTPException(status_code=status_code, detail=detail) from exc
 
 
 def pagination(
@@ -97,7 +115,10 @@ def like_course(course_id: str, db: SessionDep):
 def create_student(data: StudentIn, db: SessionDep):
     student = Student(name=data.name, email=data.email)
     db.add(student)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        raise_http_error(exc)
     db.refresh(student)
     return student
 
@@ -106,7 +127,10 @@ def create_student(data: StudentIn, db: SessionDep):
 def create_enrollment(data: EnrollmentIn, db: SessionDep):
     enrollment = Enrollment(course_id=data.course_id, student_id=data.student_id)
     db.add(enrollment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        raise_http_error(exc)
     db.refresh(enrollment)
     return enrollment
 
