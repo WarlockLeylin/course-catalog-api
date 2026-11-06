@@ -4,7 +4,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from db import get_db
 from models import Course, Enrollment, Student
@@ -137,20 +137,25 @@ def create_enrollment(data: EnrollmentIn, db: SessionDep):
 
 @app.get("/enrollments", response_model=list[EnrollmentDetail])
 def list_enrollments(db: SessionDep):
-    stmt = (
-        select(
-            Enrollment.id,
-            Enrollment.course_id,
-            Course.title.label("course_title"),
-            Enrollment.student_id,
-            Student.name.label("student_name"),
-            Enrollment.enrolled_at,
-        )
-        .join(Enrollment.course)
-        .join(Enrollment.student)
-        .order_by(Enrollment.id)
-    )
-    return db.execute(stmt).all()
+    stmt = select(Enrollment).options(
+        selectinload(Enrollment.course),
+        selectinload(Enrollment.student)
+    ).order_by(Enrollment.id)
+
+    enrollments = db.scalars(stmt).all()
+
+    # Мапим в плоскую схему EnrollmentDetail
+    result = []
+    for e in enrollments:
+        result.append({
+            "id": e.id,
+            "course_id": e.course_id,
+            "course_title": e.course.title if e.course else "",
+            "student_id": e.student_id,
+            "student_name": e.student.name if e.student else "",
+            "enrolled_at": e.enrolled_at
+        })
+    return result
 
 
 @app.get("/stats/courses", response_model=list[CourseStats])
