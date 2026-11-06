@@ -19,7 +19,7 @@ class CourseOut(CamelModel):
     credits: int
     is_elective: bool
     likes: int
-    level: str  # Понадобится на шаге 7, но лучше заложить сразу
+    level: str | None = None  # Optional
 
 
 class StudentIn(CamelModel):
