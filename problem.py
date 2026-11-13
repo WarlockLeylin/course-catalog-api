@@ -4,6 +4,7 @@ from http import HTTPStatus
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from services import ServiceError
@@ -17,6 +18,28 @@ PROBLEMS = {
     "COURSE_NOT_FOUND": (404, "course-not-found", "Course not found"),
     "STUDENT_NOT_FOUND": (404, "student-not-found", "Student not found"),
 }
+
+
+class Problem(BaseModel):
+    """Problem Details (RFC 9457)."""
+    type: str
+    title: str
+    status: int
+    detail: str | None = None
+    instance: str | None = None
+    errors: list[dict[str, str]] | None = None
+
+
+def errors(*codes: int) -> dict:
+    """For the responses= parameter: declares that the route may return these codes in the Problem Details format."""
+    schema = Problem.model_json_schema()
+    return {
+        code: {
+            "description": HTTPStatus(code).phrase,
+            "content": {"application/problem+json": {"schema": schema}},
+        }
+        for code in codes
+    }
 
 
 def problem(
