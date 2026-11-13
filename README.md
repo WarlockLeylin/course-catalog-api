@@ -1,64 +1,31 @@
-# Course Catalog API
+# Lab 8: GraphQL Alongside REST
 
-RESTful API backend for managing university courses, student registrations, and enrollments, built with **FastAPI**, **SQLAlchemy 2.0**, and **PostgreSQL**.
+## 📊 REST vs. GraphQL Comparison (My Courses Screen)
 
-## Tech Stack
-- **Framework:** FastAPI
-- **ORM:** SQLAlchemy 2.0 (Mapped / mapped_column syntax)
-- **Database:** PostgreSQL (with psycopg driver)
-- **Migrations:** Alembic
-- **Validation:** Pydantic & Pydantic-Settings
+| Metric | REST (Multi-request) | GraphQL (Single-request) |
+| :--- | :--- | :--- |
+| **Number of HTTP Requests** | 5 requests | 1 request |
+| **Network Roundtrips** | 2 rounds (Sequential) | 1 round (Single pass) |
+| **Payload Size** | ~1145 bytes | ~339 bytes |
+| **Database SQL Queries** | 6 queries | 3 queries (via DataLoader) |
 
-## Project Structure
-```text
-course-catalog-api/
-│
-├── alembic/              # Database migration scripts
-│   └── versions/         # Revision files (0001, 0002, 0003)
-├── .env                  # Environment variables
-├── alembic.ini           # Alembic configuration
-├── config.py             # App configuration settings
-├── db.py                 # DB session & engine setup
-├── models.py             # SQLAlchemy ORM models
-├── schemas.py            # Pydantic validation schemas
-├── main.py               # FastAPI application & endpoints
-├── check_models.py       # Model vs DB schema consistency check
-└── try_errors.py         # Error handling test script
-```
+---
 
-## Setup & Running
+## 🧪 Experiment Results
 
-1. **Clone the repository and enter the directory:**
-   ```bash
-   cd course-catalog-api
-   ```
+1. **Experiment 1 (Field Typo):** Sending a GraphQL query with a non-existent field (`titel`) returns an HTTP status of `200 OK` with the error description contained in the `errors` payload, whereas REST returns a standard `400/422` error code.
+2. **Experiment 2 (Null Propagation):** Removing `| None` from a required relationship field in the schema causes the entire parent object in `data` to nullify if a requested record is missing, due to GraphQL's strict null-propagation rule.
+3. **Experiment 3 (Mutations via GET):** Attempting to execute a `likeCourse` mutation using an HTTP GET method is blocked by the router with a standard `400 Bad Request` status.
+4. **Experiment 4 (N+1 Problem & Resolution):** Without `DataLoader`, nested relationship resolvers trigger a cascading number of SQL queries ($N+1$). Implementing batch loaders reduces database queries to a fixed $3$ queries regardless of related data volume.
+5. **Experiment 5 (Server Protection):** 
+   - `QueryDepthLimiter(max_depth=5)` successfully blocks deep recursive cycles.
+   - `MaxAliasesLimiter(max_alias_count=10)` prevents alias overloading attacks.
+   - `MaskErrors` hides internal database exceptions (such as SQLAlchemy/PostgreSQL stack traces), replacing them with a safe `"Unexpected error."` message.
 
-2. **Create and activate a virtual environment:**
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate  # On Windows PowerShell
-   ```
+---
 
-3. **Install dependencies:**
-   ```bash
-   pip install fastapi uvicorn sqlalchemy psycopg alembic pydantic-settings httpx
-   ```
+## 🚀 Bonus Tasks Implementation
 
-4. **Configure environment variables in `.env`:**
-   ```env
-   DATABASE_URL=postgresql+psycopg://catalog_app:change-me@localhost:5432/course_catalog
-   ```
-
-5. **Run database migrations:**
-   ```bash
-   alembic upgrade head
-   ```
-
-6. **Start the development server:**
-   ```bash
-   fastapi dev main.py
-   ```
-
-## API Documentation
-Interactive Swagger documentation is available at:
-👉 `http://127.0.0.1:8000/docs`
+1. **Introspection Control (`DisableIntrospection`):** Integrated conditional environment-based introspection disabling via `.env` (`GRAPHQL_INTROSPECTION`), allowing production environments to secure schema details from unauthorized clients.
+2. **Advanced Argument Validation (`check_limit` & `parse_id`):** Implemented strict input sanitization handlers that raise custom `GraphQLError` messages for invalid ID formats, negative pagination ranges, or out-of-range limits before queries ever reach the database layer.
+3. **Automated Security Test Suite (`try_protection.py` & `flood_likes.py`):** Developed comprehensive test scripts verifying that depth limits, alias restrictions, and error masking behave correctly under attack simulations.
