@@ -1,9 +1,22 @@
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-class Base(DeclarativeBase):
-    pass
+from db import Base
+
 
 class Course(Base):
     __tablename__ = "courses"
@@ -12,18 +25,25 @@ class Course(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     credits: Mapped[int] = mapped_column(Integer, nullable=False)
-    is_elective: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    likes: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    is_elective: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    likes: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     level: Mapped[str] = mapped_column(Text, nullable=False)
 
     enrollments: Mapped[list["Enrollment"]] = relationship(
         back_populates="course", cascade="all, delete-orphan", passive_deletes=True
     )
 
+
 class Student(Base):
     __tablename__ = "students"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), primary_key=True
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     email: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
 
@@ -31,15 +51,22 @@ class Student(Base):
         back_populates="student", cascade="all, delete-orphan", passive_deletes=True
     )
 
+
 class Enrollment(Base):
     __tablename__ = "enrollments"
+    __table_args__ = (
+        UniqueConstraint("course_id", "student_id"),
+        Index("enrollments_student_id_idx", "student_id"),
+    )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), primary_key=True
+    )
     course_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("courses.id", ondelete="CASCADE"), nullable=False
+        Text, ForeignKey("courses.id", ondelete="RESTRICT"), nullable=False
     )
     student_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False
+        BigInteger, ForeignKey("students.id", ondelete="CASCADE"), nullable=False
     )
     enrolled_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -47,3 +74,22 @@ class Enrollment(Base):
 
     course: Mapped["Course"] = relationship(back_populates="enrollments")
     student: Mapped["Student"] = relationship(back_populates="enrollments")
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('student', 'admin')", name="role"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), primary_key=True
+    )
+    email: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'student'")
+    )
+    student_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("students.id", ondelete="SET NULL"), unique=True
+    )
