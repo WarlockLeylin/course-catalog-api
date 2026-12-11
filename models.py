@@ -90,6 +90,9 @@ class User(Base):
     role: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=text("'student'")
     )
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     student_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("students.id", ondelete="SET NULL"), unique=True
     )
