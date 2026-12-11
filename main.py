@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ import auth
 import counter
 import problem
 import services
-from auth import CurrentUser
+from auth import AdminUser, CurrentUser, can_access_student
 from db import get_db
 from models import Course, Enrollment, Student
 from schemas import (
@@ -122,26 +122,15 @@ def create_student(data: StudentIn, db: SessionDep):
 
 
 @app.post("/enrollments", response_model=EnrollmentOut, status_code=201)
-def create_enrollment(data: EnrollmentIn, db: SessionDep):
+def create_enrollment(data: EnrollmentIn, db: SessionDep, user: CurrentUser):
+    if not can_access_student(user, data.student_id):
+        raise HTTPException(403, "You can enroll only yourself")
     return services.enroll(db, data.course_id, data.student_id)
 
 
 @app.get("/enrollments", response_model=list[EnrollmentDetail])
-def list_enrollments(db: SessionDep):
-    stmt = (
-        select(
-            Enrollment.id,
-            Enrollment.course_id,
-            Course.title.label("course_title"),
-            Enrollment.student_id,
-            Student.name.label("student_name"),
-            Enrollment.enrolled_at,
-        )
-        .join(Enrollment.course)
-        .join(Enrollment.student)
-        .order_by(Enrollment.id)
-    )
-    return db.execute(stmt).all()
+def list_enrollments(db: SessionDep, _: AdminUser):
+    return db.execute(enrollment_details()).all()
 
 
 @app.get("/stats/courses", response_model=list[CourseStats])
